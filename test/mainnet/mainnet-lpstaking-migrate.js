@@ -1,5 +1,5 @@
 const { expect } = require("chai");
-const { expectRevert } = require("../../utils/expectRevert");
+const { expectRevert, expectException } = require("../../utils/expectRevert");
 
 const { BigNumber } = require("@ethersproject/bignumber");
 const { ethers, upgrades } = require("hardhat");
@@ -86,7 +86,6 @@ describe("LP Staking Upgrade Migrate Test", function () {
     );
     await zap.deployed();
 
-    await zap.connect(primary).setLpStakingAddress(staking.address);
     await nftx.connect(dao).setZapContract(zap.address);
   });
 
@@ -111,21 +110,20 @@ describe("LP Staking Upgrade Migrate Test", function () {
     let newStaking = await NewStaking.deploy();
     await newStaking.deployed();
     await controller.connect(dao).upgradeProxyTo(3, newStaking.address);
+    await staking.assignNewImpl();
   });
 
-  it("Should fail if live bug user migrates with claim", async () => {
-    await expectRevert(staking.connect(liveBugUser).emergencyClaimAndMigrate(49));
-  })
-
-  it("Should let live bug user migrate normally", async () => {
+  it("Should let live bug user migrate without claiming normally", async () => {
+    let unusedDisttoken = await staking.unusedRewardDistributionToken(49);
+    let address = await nftx.vault(49);
+    let vaultToken = await ethers.getContractAt("IERC20Upgradeable", address)
+    let oldBal = await vaultToken.balanceOf(unusedDisttoken);
     await staking.connect(liveBugUser).emergencyMigrate(49);
+    let newBal = await vaultToken.balanceOf(unusedDisttoken);
+    expect(newBal).to.equal(oldBal);
   })
 
-  it("Should let live bug user migrate and claim on unaffected pool", async () => {
-    await staking.connect(liveBugUser).emergencyClaimAndMigrate(7);
-  })
-
-  it("Should distribute current new rewards to treasury", async () => {
+  it("Should distribute current new rewards to treasury for undeployed pool", async () => {
     const waifuVaultAddr = await nftx.vault(10);
     const waifuVault = await ethers.getContractAt("NFTXVaultUpgradeable", waifuVaultAddr);
     vaults.push(waifuVault);
@@ -136,11 +134,11 @@ describe("LP Staking Upgrade Migrate Test", function () {
   });
 
   it("Should let live bug user migrate to undeployed pool", async () => {
-    await staking.connect(liveBugUser).emergencyClaimAndMigrate(10);
+    await staking.connect(liveBugUser).emergencyMigrate(10);
   })
 
   it("Should distribute current new rewards to new LP token", async () => {
-    let newDisttoken = await staking.rewardDistributionToken(10);
+    let newDisttoken = await staking.newRewardDistributionToken(10);
     let oldBal = await vaults[0].balanceOf(newDisttoken);
     await vaults[0].connect(liveBugUser).mint([326], []);
     let newBal = await vaults[0].balanceOf(newDisttoken);
@@ -181,7 +179,6 @@ describe("LP Staking Upgrade Migrate Test", function () {
     lpTokenAmount = postDepositBal.sub(preDepositBal)
   });
 
-
   it("Should have locked balance", async () => {
     const locked = await zap.lockedUntil(31, kiwi.getAddress());
     expect(await zap.lockedLPBalance(31, kiwi.getAddress())).to.equal(
@@ -191,7 +188,22 @@ describe("LP Staking Upgrade Migrate Test", function () {
   });
 
   it("Should mint to generate some rewards", async () => {
-    await vaults[1].connect(kiwi).mint([7356], [1])
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let oldBal = await vaults[1].balanceOf(newDisttoken);
+    await vaults[1].connect(kiwi).mint([7356], [1]);
+    let newBal = await vaults[1].balanceOf(newDisttoken);
+    expect(oldBal).to.not.equal(newBal);
+  })
+
+  it("Should not allow to withdraw locked tokens before lock", async () => {
+    await expectException(staking.connect(kiwi).exit(31), "User locked");
+  });
+
+  it("Should allow claiming rewards before unlocking", async () => {
+    let oldBal = await vaults[1].balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).claimRewards(31);
+    let newBal = await vaults[1].balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
   })
   
   it("Should pass some time", async () => {
@@ -199,8 +211,14 @@ describe("LP Staking Upgrade Migrate Test", function () {
     await ethers.provider.send("evm_mine", []);
   });
 
-  it("Should not allow to withdraw other locked tokens before lock", async () => {
-    await expectRevert(zap.connect(kiwi).withdrawXLPTokens(31), ": Locked");
+  it("Should not allow to withdraw locked tokens before lock", async () => {
+    await expectException(staking.connect(kiwi).exit(31), "User locked");
+  });
+
+  it("Should not allow transfer before lock", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let distToken = await ethers.getContractAt("IERC20Upgradeable", newDisttoken)
+    await expectException(distToken.connect(kiwi).transfer(dao.getAddress(), 1), "User locked");
   });
 
   it("Should pass some time", async () => {
@@ -208,15 +226,104 @@ describe("LP Staking Upgrade Migrate Test", function () {
     await ethers.provider.send("evm_mine", []);
   });
 
+  it("Should distribute current new rewards to new LP token", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let oldBal = await vaults[1].balanceOf(newDisttoken);
+    await vaults[1].connect(kiwi).mint([2581], [1]);
+    let newBal = await vaults[1].balanceOf(newDisttoken);
+    expect(oldBal).to.not.equal(newBal);
+  });
+
+  it("Should allow to exit and claim locked tokens after lock", async () => {
+    let oldBal = await vaults[1].balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).exit(31);
+    let newBal = await vaults[1].balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
+    expect(await zap.lockedLPBalance(31, kiwi.getAddress())).to.equal(0);
+  });
+
+  it("Should allow to deposit again", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let distToken = await ethers.getContractAt("IERC20Upgradeable", newDisttoken)
+    let oldBal = await distToken.balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).deposit(31, lpTokenAmount);
+    let newBal = await distToken.balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
+    expect(newBal).to.equal(lpTokenAmount);
+    expect(await zap.lockedLPBalance(31, kiwi.getAddress())).to.equal(0);
+  });
+
+  it("Should let kiwi migrate to new pool", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let distToken = await ethers.getContractAt("IERC20Upgradeable", newDisttoken)
+    let oldBal = await distToken.balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).emergencyMigrate(31);
+    let newBal = await distToken.balanceOf(kiwi.getAddress());
+    expect(oldBal).to.not.equal(newBal);
+  })
+
   it("Should mint to generate some rewards", async () => {
-    await vaults[1].connect(kiwi).mint([2581], [1])
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let oldBal = await vaults[1].balanceOf(newDisttoken);
+    await vaults[1].connect(kiwi).mint([8912], [1])
+    let newBal = await vaults[1].balanceOf(newDisttoken);
+    expect(oldBal).to.not.equal(newBal);
+  })
+
+  it("Should let the user withdraw", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let distToken = await ethers.getContractAt("IERC20Upgradeable", newDisttoken)
+    let oldBal = await distToken.balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).withdraw(31, oldBal);
+    let newBal = await distToken.balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
   })
 
   it("Should allow claiming rewards after unlocking", async () => {
+    let oldBal = await vaults[1].balanceOf(kiwi.getAddress());
     await staking.connect(kiwi).claimRewards(31);
+    let newBal = await vaults[1].balanceOf(kiwi.getAddress());
+    expect(oldBal).to.not.equal(newBal);
   })
 
-  it("Should mint to generate some rewards", async () => {
-    await vaults[1].connect(kiwi).mint([8912], [1])
+  it("Should allow to deposit again", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let distToken = await ethers.getContractAt("IERC20Upgradeable", newDisttoken)
+    let oldBal = await distToken.balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).deposit(31, lpTokenAmount);
+    let newBal = await distToken.balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
+    expect(newBal).to.equal(lpTokenAmount);
+    expect(await zap.lockedLPBalance(31, kiwi.getAddress())).to.equal(0);
+  });
+
+  it("Should upgrade the vault contract", async () => {
+    let NewVault = await ethers.getContractFactory("NFTXVaultUpgradeable");
+    let newVault = await NewVault.deploy();
+    await newVault.deployed();
+    await nftx.connect(dao).upgradeChildTo(newVault.address);
+  });
+
+  it("Should save stuck fees", async () => {
+    let newDisttoken = await staking.newRewardDistributionToken(31);
+    let unusedDisttoken = await staking.unusedRewardDistributionToken(31);
+    let oldNewBal = await vaults[1].balanceOf(newDisttoken);
+    let oldUnusedBal = await vaults[1].balanceOf(unusedDisttoken);
+
+    await vaults[1].connect(kiwi).saveStuckFees()
+
+    let newNewBal = await vaults[1].balanceOf(newDisttoken);
+    let newUnusedBal = await vaults[1].balanceOf(unusedDisttoken);
+    expect(oldUnusedBal).to.not.equal(0);
+    expect(newUnusedBal).to.equal(0);
+    expect(newNewBal).to.not.equal(0);
+    expect(newNewBal).to.equal(oldNewBal.add(oldUnusedBal));
+  })
+
+  it("Should allow claiming rewards after distributing", async () => {
+    let oldBal = await vaults[1].balanceOf(kiwi.getAddress());
+    await staking.connect(kiwi).claimRewards(31);
+    let newBal = await vaults[1].balanceOf(kiwi.getAddress());
+    expect(newBal).to.not.equal(oldBal);
   })
 });

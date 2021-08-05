@@ -16,7 +16,7 @@ import "hardhat/console.sol";
 /// @dev A mintable ERC20 token that allows anyone to pay and distribute a target token
 ///  to token holders as dividends and allows token holders to withdraw their dividends.
 ///  Reference: the source code of PoWH3D: https://etherscan.io/address/0xB3775fB83F7D12A36E0475aBdD1FCA35c091efBe#code
-contract RewardDistributionTokenUpgradeable is OwnableUpgradeable, ERC20Upgradeable, IRewardDistributionToken {
+contract RewardDistributionTokenUpgradeable is OwnableUpgradeable, ERC20Upgradeable {
   using SafeMathUpgradeable for uint256;
   using SafeMathInt for int256;
   using SafeERC20Upgradeable for IERC20Upgradeable;
@@ -123,7 +123,7 @@ contract RewardDistributionTokenUpgradeable is OwnableUpgradeable, ERC20Upgradea
   ///     and try to distribute it in the next distribution,
   ///     but keeping track of such data on-chain costs much more than
   ///     the saved target, so we don't do that.
-  function distributeRewards(uint amount) external override virtual onlyOwner {
+  function distributeRewards(uint amount) external virtual onlyOwner {
     require(totalSupply() > 0, "RewardDist: 0 supply");
     require(amount > 0, "RewardDist: 0 amount");
 
