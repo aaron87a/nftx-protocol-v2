@@ -192,7 +192,7 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
     // Return extras.
     if (amountEth < msg.value) {
       WETH.withdraw(msg.value-amountEth);
-      msg.sender.call{value: msg.value-amountEth};
+      payable(to).call{value: msg.value-amountEth};
     }
 
     return liquidity;
@@ -206,7 +206,8 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
   ) public payable returns (uint256) {
     return addLiquidity1155ETHTo(vaultId, ids, amounts, minEthIn, msg.sender);
   }
-    function addLiquidity1155ETHTo(
+
+  function addLiquidity1155ETHTo(
     uint256 vaultId, 
     uint256[] memory ids, 
     uint256[] memory amounts,
@@ -220,7 +221,7 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
     // Return extras.
     if (amountEth < msg.value) {
       WETH.withdraw(msg.value-amountEth);
-      msg.sender.call{value: msg.value-amountEth};
+      payable(to).call{value: msg.value-amountEth};
     }
 
     return liquidity;
@@ -247,7 +248,7 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
 
     // Return extras.
     if (amountEth < wethIn) {
-      WETH.transfer(msg.sender, wethIn-amountEth);
+      WETH.transfer(to, wethIn-amountEth);
     }
 
     return liquidity;
@@ -276,7 +277,7 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
 
     // Return extras.
     if (amountEth < wethIn) {
-      WETH.transfer(msg.sender, wethIn-amountEth);
+      WETH.transfer(to, wethIn-amountEth);
     }
 
     return liquidity;
@@ -368,7 +369,7 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
     lpStaking.timelockDepositFor(vaultId, to, liquidity, lockTime);
     
     if (amountToken < minTokenIn) {
-      IERC20Upgradeable(vault).transfer(msg.sender, minTokenIn-amountToken);
+      IERC20Upgradeable(vault).transfer(to, minTokenIn-amountToken);
     }
 
     uint256 lockEndTime = block.timestamp + lockTime;
@@ -421,11 +422,11 @@ contract NFTXStakingZap is Ownable, ReentrancyGuard, ERC721HolderUpgradeable, ER
   }
 
   // calculates the CREATE2 address for a pair without making any external calls
-  function pairFor(address tokenA, address tokenB) internal pure returns (address pair) {
+  function pairFor(address tokenA, address tokenB) internal view returns (address pair) {
     (address token0, address token1) = sortTokens(tokenA, tokenB);
     pair = address(uint160(uint256(keccak256(abi.encodePacked(
       hex'ff',
-      0xC0AEe478e3658e2610c5F7A4A2E1777cE9e4f2Ac,
+      sushiRouter.factory(),
       keccak256(abi.encodePacked(token0, token1)),
       hex'e18a34eb0e04b04f7a0ac29a6e80748dca96319b42c54d679cb821dca90c6303' // init code hash
     )))));
