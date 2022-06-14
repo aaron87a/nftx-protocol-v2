@@ -94,9 +94,9 @@ async function main() {
   console.log("VaultFactory:", vaultFactory.address);
 
   await feeDistrib.setNFTXVaultFactory(vaultFactory.address);
-  console.log('-- set vaultfactory on feedistrib');
+  console.log("-- set vaultfactory on feedistrib");
   await lpStaking.setNFTXVaultFactory(vaultFactory.address);
-  console.log('-- set vaultfactory on lpstaking');
+  console.log("-- set vaultfactory on lpstaking");
 
   const Elig = await ethers.getContractFactory("NFTXEligibilityManager");
   const eligManager = await upgrades.deployProxy(Elig, [], {
@@ -106,21 +106,21 @@ async function main() {
   console.log("EligibilityManager:", eligManager.address);
 
   await vaultFactory.setEligibilityManager(eligManager.address);
-  console.log('-- set eligibilitymanager');
+  console.log("-- set eligibilitymanager");
 
   const ListElig = await ethers.getContractFactory("NFTXListEligibility");
   const listElig = await ListElig.deploy();
   await listElig.deployed();
-  console.log('-- list eligbility deployed');
+  console.log("-- list eligbility deployed");
   await eligManager.addModule(listElig.address);
-  console.log('-- list eligibilty added')
+  console.log("-- list eligibilty added");
 
   const RangeElig = await ethers.getContractFactory("NFTXRangeEligibility");
   const rangeElig = await RangeElig.deploy();
   await rangeElig.deployed();
-  console.log('-- range eligbility deployed');
+  console.log("-- range eligbility deployed");
   await eligManager.addModule(rangeElig.address);
-  console.log('-- range eligibilty added')
+  console.log("-- range eligibilty added");
 
   const InventoryStaking = await ethers.getContractFactory("NFTXInventoryStaking");
   const inventoryStaking = await upgrades.deployProxy(InventoryStaking, [vaultFactory.address], {
@@ -133,11 +133,10 @@ async function main() {
   await feeDistrib.setInventoryStakingAddress(inventoryStaking.address);
   console.log("-- updated inventory staking address");
 
-  await feeDistrib.addReceiver("800000000000000000", lpStaking.address, true);
-  console.log("-- added fee receiver 0 address");
-
   await feeDistrib.addReceiver("200000000000000000", inventoryStaking.address, true);
   console.log("-- added fee receiver 1 address");
+
+  // feeDistrib.addReceiver("800000000000000000", <lpStaking>, true) is part of setup
 
   const StakingZap = await ethers.getContractFactory("NFTXStakingZap");
   const stakingZap = await StakingZap.deploy(vaultFactory.address, sushiRouterAddr);
@@ -151,16 +150,16 @@ async function main() {
   console.log("-- set inventory lock time");
 
   await inventoryStaking.setInventoryLockTimeErc20(800);
-  console.log('-- set inventory lock time erc20')
+  console.log("-- set inventory lock time erc20");
 
   await stakingZap.assignStakingContracts();
-  console.log('-- assigned staking contracts')
+  console.log("-- assigned staking contracts");
 
   await vaultFactory.setFeeExclusion(stakingZap.address, true);
   console.log("-- set fee exclusion");
 
   await vaultFactory.setZapContract(stakingZap.address);
-  console.log("-- set zap contract")
+  console.log("-- set zap contract");
 
   const MarketplaceZap = await ethers.getContractFactory("NFTXMarketplaceZap");
   const marketplaceZap = await MarketplaceZap.deploy(vaultFactory.address, sushiRouterAddr);
@@ -170,16 +169,14 @@ async function main() {
   const TimelockExcludeList = await ethers.getContractFactory("TimelockExcludeList");
   const timelockExcludeList = await TimelockExcludeList.deploy();
   await timelockExcludeList.deployed();
-  console.log('TimelockExcludeList:', timelockExcludeList.address);
+  console.log("TimelockExcludeList:", timelockExcludeList.address);
 
   await stakingZap.setTimelockExcludeList(timelockExcludeList.address);
-  console.log('-- set timelockexcludelist on stakingzap')
+  console.log("-- set timelockexcludelist on stakingzap");
   await inventoryStaking.setTimelockExcludeList(timelockExcludeList.address);
-  console.log('-- set timelockexcludelist on inventorystaking')
+  console.log("-- set timelockexcludelist on inventorystaking");
 
-  const ProxyController = await ethers.getContractFactory(
-    "MultiProxyController"
-  );
+  const ProxyController = await ethers.getContractFactory("MultiProxyController");
   const proxyController = await ProxyController.deploy(
     [
       "NFTX Factory",
@@ -202,17 +199,17 @@ async function main() {
   console.log("ProxyController:", proxyController.address);
 
   await upgrades.admin.changeProxyAdmin(vaultFactory.address, proxyController.address);
-  console.log('-- updated proxy admin on vaultfactory');
+  console.log("-- updated proxy admin on vaultfactory");
   await upgrades.admin.changeProxyAdmin(feeDistrib.address, proxyController.address);
-  console.log('-- updated proxy admin on feedistrib');
+  console.log("-- updated proxy admin on feedistrib");
   await upgrades.admin.changeProxyAdmin(lpStaking.address, proxyController.address);
-  console.log('-- updated proxy admin on lpstaking');
+  console.log("-- updated proxy admin on lpstaking");
   await upgrades.admin.changeProxyAdmin(provider.address, proxyController.address);
-  console.log('-- updated proxy admin on provider');
+  console.log("-- updated proxy admin on provider");
   await upgrades.admin.changeProxyAdmin(eligManager.address, proxyController.address);
-  console.log('-- updated proxy admin on eligmanager');
+  console.log("-- updated proxy admin on eligmanager");
   await upgrades.admin.changeProxyAdmin(inventoryStaking.address, proxyController.address);
-  console.log('-- updated proxy admin on inventorystaking');
+  console.log("-- updated proxy admin on inventorystaking");
 
   // console.log("Adding guardians...");
   // for (let i = 0; i < teamAddresses.length; i++) {
